@@ -53,6 +53,11 @@ code {
   border-radius: 6px;
 }
 ::selection { background: rgba(255, 212, 59, 0.3); }
+* { scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.28); }
 
 /* ---------- Arka plan ---------- */
 .arkaplan { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
@@ -230,6 +235,9 @@ main { padding: clamp(18px, 4vw, 48px) clamp(14px, 3vw, 32px) 80px; max-width: 1
 }
 .kenar-ust { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .mobil-kapat, .mobil-sorular { display: none; }
+.kenar-perde { display: none; }
+.quiz-duzen > .kenar { grid-column: 1; grid-row: 1; }
+.quiz-duzen > .soru-alani { grid-column: 2; grid-row: 1; }
 .lejant { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--soluk); margin-bottom: 14px; }
 .lejant span { display: inline-flex; align-items: center; gap: 5px; }
 .nok { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
@@ -510,12 +518,13 @@ main { padding: clamp(18px, 4vw, 48px) clamp(14px, 3vw, 32px) 80px; max-width: 1
 /* ---------- Duyarlı ---------- */
 @media (max-width: 960px) {
   .quiz-duzen { grid-template-columns: 1fr; }
+  .quiz-duzen > .soru-alani { grid-column: 1; }
   .kenar {
     position: fixed; top: 0; left: 0; bottom: 0; width: min(320px, 86vw); max-height: none; z-index: 60;
     border-radius: 0 20px 20px 0; background: #0e1530; transform: translateX(-105%); transition: transform 0.45s var(--yumusak);
   }
   .kenar.acik { transform: none; }
-  .kenar-perde { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 55; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  .kenar-perde { display: block; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 55; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
   .kenar-perde.acik { opacity: 1; pointer-events: auto; }
   .mobil-kapat { display: grid; }
   .mobil-sorular { display: inline-flex; margin-bottom: 12px; }
