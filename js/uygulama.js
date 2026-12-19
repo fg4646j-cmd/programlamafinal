@@ -168,13 +168,15 @@
 
   /* ---------------- Görünümler ---------------- */
   function goster(ad) {
-    ['giris', 'quiz', 'sonuc'].forEach(g => { $('#' + g).hidden = g !== ad; });
+    ['giris', 'quiz', 'sonuc', 'kartlar'].forEach(g => { $('#' + g).hidden = g !== ad; });
     $('#ustIlerleme').hidden = ad !== 'quiz';
     const el = $('#' + ad);
     el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
     window.scrollTo(0, 0);
     if (ad === 'giris') girisCiz();
     if (ad === 'sonuc') sonucCiz();
+    if (ad === 'kartlar') { kartArka = false; kartlarCiz(); }
+    $('#kartlarUstBtn').classList.toggle('aktif', ad === 'kartlar');
   }
 
   function girisCiz() {
@@ -649,6 +651,238 @@
     else { konfetiCalisiyor = false; ctx.clearRect(0, 0, innerWidth, innerHeight); }
   }
 
+  /* ---------------- Bilgi kartları ---------------- */
+  const KARTLAR = window.KARTLAR || [];
+  const KART = Object.fromEntries(KARTLAR.map(k => [k.id, k]));
+  const KART_KONULAR = [...new Set(KARTLAR.map(k => k.konu))];
+  const KART_ANAHTAR = 'oopSinavKampi.kartlar.v1';
+  let K = kartYukle();
+  let kartArka = false, kartMesgul = false;
+  function kartYukle() {
+    const v = { d: {}, konu: null, idx: 0, mod: 'deste', gizle: false, sira: null };
+    try { const d = JSON.parse(localStorage.getItem(KART_ANAHTAR)); if (d && d.d) return Object.assign(v, d); } catch (e) { /* bozuk kayıt */ }
+    return v;
+  }
+  function kartKaydet() { try { localStorage.setItem(KART_ANAHTAR, JSON.stringify(K)); } catch (e) { /* kota */ } }
+  ikon.cevir = '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M18 3v4h-4M6 21v-4h4" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  ikon.tekrar = '<svg viewBox="0 0 24 24"><path d="M4 4v6h6M4.5 15a8 8 0 1 0 1.8-8.3L4 10" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  function kartListesi() {
+    let l = K.sira ? K.sira.map(id => KART[id]).filter(Boolean) : KARTLAR.slice();
+    if (K.konu) l = l.filter(k => k.konu === K.konu);
+    if (K.gizle) l = l.filter(k => K.d[k.id] !== 'bil');
+    return l;
+  }
+
+  // Kart metni: boş satır = yeni blok, "- " = madde, "|" = tablo, `kod`, **kalın**
+  function satirIci(s) {
+    const kodlar = [];
+    s = s.replace(/`([^`]+)`/g, (_, c) => { kodlar.push(c); return String.fromCharCode(0xE100 + kodlar.length - 1); });
+    return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/[\uE100-\uE1FF]/g, ch => `<code>${esc(kodlar[ch.charCodeAt(0) - 0xE100])}</code>`);
+  }
+  function zenginBlok(metin) {
+    let html = '';
+    for (const blok of String(metin || '').split(/\n\s*\n/)) {
+      const gruplar = [];
+      for (const l of blok.split('\n')) {
+        if (!l.trim()) continue;
+        const tur = /^\s*- /.test(l) ? 'ul' : /^\s*\|/.test(l) ? 'tablo' : 'p';
+        const son = gruplar[gruplar.length - 1];
+        if (son && son.tur === tur) son.satir.push(l); else gruplar.push({ tur, satir: [l] });
+      }
+      for (const g of gruplar) {
+        if (g.tur === 'ul') html += '<ul>' + g.satir.map(l => `<li>${satirIci(l.replace(/^\s*- /, ''))}</li>`).join('') + '</ul>';
+        else if (g.tur === 'p') html += `<p>${g.satir.map(satirIci).join('<br>')}</p>`;
+        else {
+          const hucre = l => { const h = l.trim().split('|').map(x => x.trim()); if (h[0] === '') h.shift(); if (h[h.length - 1] === '') h.pop(); return h; };
+          const [bas, ...govde] = g.satir.map(hucre);
+          html += '<div class="tablo-kap"><table><thead><tr>' + bas.map(h => `<th>${satirIci(h)}</th>`).join('') + '</tr></thead><tbody>' +
+            govde.map(r => '<tr>' + r.map(h => `<td>${satirIci(h)}</td>`).join('') + '</tr>').join('') + '</tbody></table></div>';
+        }
+      }
+    }
+    return html;
+  }
+  function kodMini(kod, etiket) {
+    const s = String(kod).replace(/\n+$/, '').split('\n');
+    return `<div class="kod-mini"><div class="kod-mini-bas"><span>${esc(etiket)}</span><span>${s.length} satır</span></div><div class="kod-icerik">` +
+      s.map((l, i) => `<div class="ks"><span class="ksn">${i + 1}</span><span class="ksk">${vurgula(l) || ' '}</span></div>`).join('') + '</div></div>';
+  }
+  const ciktiKutu = (baslik, metin, ek = '') => `<div class="cikti-kutu ${ek}"><b>${baslik}</b><pre>${esc(String(metin).replace(/\n+$/, '')) || '(çıktı yok)'}</pre></div>`;
+  const kartRozet = id => K.d[id] === 'bil' ? '<span class="rozet bil">Biliyorum</span>' : K.d[id] === 'tek' ? '<span class="rozet tek">Tekrar edilecek</span>' : '';
+  const konuRozet = konu => `<span class="rozet konu" style="--renk:${KONU_RENK[konu] || 'var(--mavi)'}">${esc(konu)}</span>`;
+  function arkaIcerik(k) {
+    let h = '';
+    if (k.cevap != null) h += ciktiKutu('Cevap: kodun çıktısı', k.cevap, 'cevap-kutu');
+    h += `<div class="zt">${zenginBlok(k.arka)}</div>`;
+    if (k.kod) {
+      h += kodMini(k.kod, k.kod_cikti != null ? 'ornek.py' : 'örnek kod');
+      if (k.kod_cikti != null) h += ciktiKutu('Çıktı', k.kod_cikti);
+    }
+    if (k.dikkat) h += `<div class="dikkat-kutu">${ikon.uyari}<div><b>Sınavda dikkat:</b> ${satirIci(k.dikkat)}</div></div>`;
+    return h;
+  }
+  function kartYuzu(k, sira, toplam) {
+    const ust = `<div class="bkart-ust">${konuRozet(k.konu)}${kartRozet(k.id)}<span class="bkart-no">#${k.id}</span></div>`;
+    if (!kartArka) {
+      return ust + `<div class="bkart-govde"><p class="bkart-soru">${satirIci(k.on)}</p>${k.on_kod ? kodMini(k.on_kod, 'soru.py') : ''}</div>` +
+        `<div class="bkart-alt">${ikon.cevir}<span>Cevabı görmek için karta dokun ya da <b>Boşluk</b> tuşuna bas</span></div>`;
+    }
+    return ust + `<h3 class="bkart-baslik">${esc(k.baslik)}</h3><p class="bkart-kucuksoru">${satirIci(k.on)}</p>${k.on_kod ? kodMini(k.on_kod, 'soru.py') : ''}${arkaIcerik(k)}`;
+  }
+
+  function kartlarCiz() {
+    const bilinen = KARTLAR.filter(k => K.d[k.id] === 'bil').length;
+    $('#kartAlt').textContent = `${KARTLAR.length} kart · ${KART_KONULAR.length} konu · ${bilinen} tanesini biliyorsun`;
+    $$('[data-kartmod]').forEach(b => b.classList.toggle('aktif', b.dataset.kartmod === K.mod));
+    $('#kartGizleSec').checked = !!K.gizle;
+    const kb = $('#kartKaristirBtn');
+    kb.textContent = K.sira ? 'Sıraya diz' : 'Karıştır';
+    kb.hidden = K.mod !== 'deste';
+    const say = konu => { const l = KARTLAR.filter(k => !konu || k.konu === konu); return `${l.filter(k => K.d[k.id] === 'bil').length}/${l.length}`; };
+    $('#kartKonular').innerHTML = `<button class="kcip ${!K.konu ? 'aktif' : ''}" data-kkonu="">Tümü <small>${say(null)}</small></button>` +
+      KART_KONULAR.map(k => `<button class="kcip ${K.konu === k ? 'aktif' : ''}" data-kkonu="${esc(k)}" style="--renk:${KONU_RENK[k] || 'var(--mavi)'}"><i></i>${esc(k)} <small>${say(k)}</small></button>`).join('');
+    if (K.mod === 'liste') listeCiz(); else desteCiz();
+  }
+
+  function desteCiz(giris) {
+    const l = kartListesi();
+    const alan = $('#kartAlan');
+    if (!l.length) {
+      alan.innerHTML = `<div class="bos-durum">${durumIkon('ok')}<h3>Bu destedeki bütün kartları biliyorsun</h3><p>"Bildiklerimi gizle" açık olduğu için kart kalmadı.</p><button class="btn btn-ana" id="kartGosterBtn">Bildiklerimi göster</button></div>`;
+      return;
+    }
+    if (K.idx > l.length) K.idx = l.length;
+    if (K.idx < 0) K.idx = 0;
+    const bil = l.filter(k => K.d[k.id] === 'bil').length, tek = l.filter(k => K.d[k.id] === 'tek').length;
+    const ust = `<div class="deste-ust"><span class="say">${Math.min(K.idx + 1, l.length)} / ${l.length}</span><div class="ilerleme-cubuk"><div class="ilerleme-dolu" style="width:${(K.idx / l.length) * 100}%"></div></div><span class="bil">✓ ${bil}</span><span class="tek">↻ ${tek}</span></div>`;
+    if (K.idx === l.length) {
+      alan.innerHTML = `<div class="deste">${ust}<div class="bos-durum">${ikon.kupa.replace('<svg', '<svg class="bitis-ikon"')}<h3>Desteyi bitirdin</h3><p>${bil} kartı biliyorsun, ${tek} kart tekrar listende.</p>` +
+        `<div class="bitis-btnler"><button class="btn btn-ana" id="kartBastanBtn">Baştan başla</button>` +
+        (!K.gizle && bil ? '<button class="btn btn-hayalet" id="kartEksikBtn">Bildiklerimi gizleyip tekrar et</button>' : '') + '</div></div></div>';
+      return;
+    }
+    const k = l[K.idx];
+    alan.innerHTML = `<div class="deste">${ust}<div class="kart-sahne"><div class="bkart ${kartArka ? 'arka' : ''}" id="bkart" tabindex="0" role="button" aria-label="Kartı çevir" style="--renk:${KONU_RENK[k.konu] || 'var(--mavi)'}">${kartYuzu(k, K.idx + 1, l.length)}</div></div>` +
+      `<div class="deste-kontrol"><button class="btn btn-hayalet ok-btn" id="kartOnceki" title="Önceki (←)" ${K.idx === 0 ? 'disabled' : ''}>${ikon.sol}</button>` +
+      `<button class="btn btn-tekrar" id="kartTekrar">${ikon.tekrar} Tekrar et</button>` +
+      `<button class="btn btn-cevir" id="kartCevir">${ikon.cevir} ${kartArka ? 'Soruya dön' : 'Çevir'}</button>` +
+      `<button class="btn btn-bil" id="kartBil">${ikon.ok} Biliyorum</button>` +
+      `<button class="btn btn-hayalet ok-btn" id="kartSonraki" title="Sonraki (→)">${ikon.sag}</button></div>` +
+      `<div class="kart-kisayol"><kbd>Boşluk</kbd> çevir · <kbd>←</kbd><kbd>→</kbd> gez · <kbd>B</kbd> biliyorum · <kbd>T</kbd> tekrar et</div></div>`;
+    if (giris) {
+      const el = $('#bkart');
+      const dx = giris === 'sol' ? -60 : 60;
+      el.animate([{ opacity: 0, transform: `translateX(${dx}px) scale(0.97)` }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(0.22,1,0.36,1)' });
+    }
+  }
+
+  function kartCevir() {
+    const el = $('#bkart');
+    if (!el || kartMesgul) return;
+    kartMesgul = true;
+    const l = kartListesi(), k = l[K.idx];
+    const yon = kartArka ? -1 : 1;
+    el.animate([{ transform: 'rotateY(0deg)' }, { transform: `rotateY(${90 * yon}deg)` }], { duration: 170, easing: 'cubic-bezier(0.5,0,1,1)' }).onfinish = () => {
+      kartArka = !kartArka;
+      el.classList.toggle('arka', kartArka);
+      el.innerHTML = kartYuzu(k, K.idx + 1, l.length);
+      const cb = $('#kartCevir'); if (cb) cb.innerHTML = `${ikon.cevir} ${kartArka ? 'Soruya dön' : 'Çevir'}`;
+      el.animate([{ transform: `rotateY(${-90 * yon}deg)` }, { transform: `rotateY(${8 * yon}deg)`, offset: 0.75 }, { transform: 'rotateY(0deg)' }], { duration: 320, easing: 'cubic-bezier(0,0,0.3,1)' }).onfinish = () => { kartMesgul = false; };
+    };
+  }
+
+  function desteyeKaydir() { const d = $('.deste'); if (d && d.getBoundingClientRect().top < 64) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function kartGit(adim) {
+    const l = kartListesi();
+    const yeni = K.idx + adim;
+    if (kartMesgul || yeni < 0 || yeni > l.length) return;
+    K.idx = yeni; kartArka = false; kartKaydet();
+    desteCiz(adim < 0 ? 'sol' : 'sag');
+    desteyeKaydir();
+  }
+
+  function kartIsaretle(durum) {
+    const el = $('#bkart');
+    if (!el || kartMesgul) return;
+    const l = kartListesi(), k = l[K.idx];
+    K.d[k.id] = durum;
+    if (!(K.gizle && durum === 'bil')) K.idx++;
+    kartArka = false; kartKaydet();
+    kartMesgul = true;
+    const dx = durum === 'bil' ? 1 : -1;
+    el.style.boxShadow = durum === 'bil' ? '0 0 0 2px rgba(52,211,153,0.7), 0 20px 60px -20px rgba(52,211,153,0.5)' : '0 0 0 2px rgba(251,113,133,0.7), 0 20px 60px -20px rgba(251,113,133,0.5)';
+    el.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${dx * 70}%) rotate(${dx * 9}deg)`, opacity: 0 }], { duration: 340, easing: 'cubic-bezier(0.5,0,0.75,0)', fill: 'forwards' }).onfinish = () => {
+      kartMesgul = false;
+      kartlarCiz();
+      desteyeKaydir();
+      const yeni = $('#bkart');
+      if (yeni) yeni.animate([{ opacity: 0, transform: 'translateY(16px) scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: 'cubic-bezier(0.34,1.56,0.64,1)' });
+    };
+  }
+
+  function listeCiz() {
+    const l = kartListesi().slice().sort((a, b) => a.id - b.id);
+    if (!l.length) {
+      $('#kartAlan').innerHTML = `<div class="bos-durum">${durumIkon('ok')}<h3>Gösterilecek kart kalmadı</h3><p>Bildiğin kartlar gizleniyor.</p><button class="btn btn-ana" id="kartGosterBtn">Bildiklerimi göster</button></div>`;
+      return;
+    }
+    let html = '<div class="kliste">', onceki = null, i = 0;
+    for (const k of l) {
+      const renk = KONU_RENK[k.konu] || 'var(--mavi)';
+      if (k.konu !== onceki) { html += `<h2 class="kliste-grup" style="--renk:${renk}">${esc(k.konu)}</h2>`; onceki = k.konu; }
+      html += `<article class="knot" style="--renk:${renk};animation-delay:${Math.min(i++ * 35, 500)}ms"><div class="knot-bas"><h3>${esc(k.baslik)}</h3>${kartRozet(k.id)}<span class="bkart-no">#${k.id}</span></div>` +
+        `<p class="knot-soru">${satirIci(k.on)}</p>${k.on_kod ? kodMini(k.on_kod, 'soru.py') : ''}${arkaIcerik(k)}</article>`;
+    }
+    $('#kartAlan').innerHTML = html + '</div>';
+  }
+
+  function kartlarClick(t) {
+    const kc = t.closest('[data-kkonu]');
+    if (kc) { K.konu = kc.dataset.kkonu || null; K.idx = 0; kartArka = false; kartKaydet(); kartlarCiz(); return true; }
+    const km = t.closest('[data-kartmod]');
+    if (km) { K.mod = km.dataset.kartmod; kartArka = false; kartKaydet(); kartlarCiz(); return true; }
+    const bk = t.closest('#bkart');
+    if (bk) {
+      if (kartArka && (String(window.getSelection()) || t.closest('.kod-mini, .tablo-kap, .cikti-kutu'))) return true;
+      kartCevir(); return true;
+    }
+    const btn = t.closest('button');
+    if (!btn) return false;
+    switch (btn.id) {
+      case 'kartlarBtn': case 'kartlarUstBtn': goster('kartlar'); return true;
+      case 'kartCevir': kartCevir(); return true;
+      case 'kartOnceki': kartGit(-1); return true;
+      case 'kartSonraki': kartGit(1); return true;
+      case 'kartBil': kartIsaretle('bil'); return true;
+      case 'kartTekrar': kartIsaretle('tek'); return true;
+      case 'kartBastanBtn': K.idx = 0; kartArka = false; kartKaydet(); desteCiz('sag'); return true;
+      case 'kartEksikBtn': K.gizle = true; K.idx = 0; kartArka = false; kartKaydet(); kartlarCiz(); return true;
+      case 'kartGosterBtn': K.gizle = false; K.idx = 0; kartKaydet(); kartlarCiz(); return true;
+      case 'kartKaristirBtn': {
+        if (K.sira) { K.sira = null; tost('Kartlar sıraya dizildi'); }
+        else { K.sira = tohumluKaristir(KARTLAR.map(k => k.id), Date.now() % 100000); tost('Kartlar karıştırıldı'); }
+        K.idx = 0; kartArka = false; kartKaydet(); kartlarCiz();
+        return true;
+      }
+    }
+    return false;
+  }
+  $('#kartGizleSec').addEventListener('change', e => { K.gizle = e.target.checked; K.idx = 0; kartArka = false; kartKaydet(); kartlarCiz(); });
+
+  function kartlarTus(e) {
+    if (K.mod !== 'deste' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+    const tus = e.key.toLowerCase();
+    if (e.key === ' ' || (e.key === 'Enter' && !(a && a.tagName === 'BUTTON'))) { if ($('#bkart')) { e.preventDefault(); kartCevir(); } }
+    else if (e.key === 'ArrowRight') kartGit(1);
+    else if (e.key === 'ArrowLeft') kartGit(-1);
+    else if (tus === 'b') kartIsaretle('bil');
+    else if (tus === 't') kartIsaretle('tek');
+  }
+
   /* ---------------- Olaylar ---------------- */
   document.addEventListener('input', e => {
     const el = e.target.closest('[data-alan]');
@@ -664,6 +898,7 @@
 
   document.addEventListener('click', e => {
     const t = e.target;
+    if (kartlarClick(t)) return;
     const kc = t.closest('.konu-kart, .kc');
     if (kc) { baslat({ konu: kc.dataset.konu }); return; }
     const gk = t.closest('[data-git]');
@@ -722,6 +957,7 @@
   }
 
   document.addEventListener('keydown', e => {
+    if (!$('#kartlar').hidden) { kartlarTus(e); return; }
     if ($('#quiz').hidden) return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); kontrol(); return; }
     const yaziyor = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);

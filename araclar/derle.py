@@ -166,6 +166,41 @@ def main():
         turler[q["tur"]] = turler.get(q["tur"], 0) + 1
     print(f"\n{len(sorular)} soru doğrulandı ve yazıldı: {os.path.normpath(hedef)}  {turler}")
     print("Toplam puan:", sum(q["puan"] for q in sorular))
+    kartlari_derle("-v" in sys.argv)
+
+
+def kartlari_derle(ayrintili=False):
+    from kartlar import KARTLAR
+    sorular_konular = {s["konu"] for s in SORULAR}
+    cikti = []
+    for i, k in enumerate(KARTLAR, 1):
+        if k["konu"] not in sorular_konular:
+            raise SystemExit(f"[Kart {i}] bilinmeyen konu: {k['konu']}")
+        c = {"id": i, "konu": k["konu"], "baslik": k["baslik"], "on": k["on"],
+             "arka": textwrap.dedent(k["arka"]).strip()}
+        if k.get("on_kod"):
+            c["on_kod"] = textwrap.dedent(k["on_kod"]).strip("\n")
+            c["cevap"] = calistir(c["on_kod"])
+        if k.get("kod"):
+            c["kod"] = textwrap.dedent(k["kod"]).strip("\n")
+            if k.get("calistirma", True):
+                c["kod_cikti"] = calistir(c["kod"])
+        if k.get("dikkat"):
+            c["dikkat"] = k["dikkat"]
+        cikti.append(c)
+        if ayrintili:
+            print(f"\n##### KART {i} · {c['konu']} · {c['baslik']}")
+            if "cevap" in c:
+                print("--- cevap:\n" + c["cevap"])
+            if "kod_cikti" in c:
+                print("--- örnek çıktı:\n" + c["kod_cikti"])
+    hedef = os.path.join(BURASI, "..", "js", "kartlar.js")
+    with open(hedef, "w", encoding="utf-8") as f:
+        f.write("// Bu dosya araclar/derle.py tarafından üretilir. Elle düzenlemeyin.\n")
+        f.write("window.KARTLAR = ")
+        json.dump(cikti, f, ensure_ascii=False, indent=1)
+        f.write(";\n")
+    print(f"{len(cikti)} bilgi kartı yazıldı: {os.path.normpath(hedef)}")
 
 
 if __name__ == "__main__":
